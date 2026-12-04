@@ -4,6 +4,8 @@ import re
 from collections import deque
 from urllib.parse import unquote, urljoin, urlsplit
 
+import tinycss2
+import tinycss2.color4
 from bs4 import BeautifulSoup, ParserRejectedMarkup, Tag
 
 from agent.course_extraction import course_offers
@@ -68,6 +70,37 @@ def clean_text(node: Tag | str) -> str:
     return " ".join((node.get_text(" ", strip=True) if isinstance(node, Tag) else node).split())
 
 
+def hidden_by_style(style: str) -> bool:
+    """True for inline styles that hide text from a human visitor but not from a parser."""
+    values = {
+        decl.lower_name: decl.value
+        for decl in tinycss2.parse_blocks_contents(style, skip_whitespace=True, skip_comments=True)
+        if decl.type == "declaration"
+    }
+
+    def text(name):
+        return tinycss2.serialize(values.get(name, [])).strip().lower()
+
+    def number(name):
+        token = next(
+            (t for t in values.get(name, []) if t.type in {"number", "dimension", "percentage"}),
+            None,
+        )
+        return token.value if token else None
+
+    def color(name):
+        return tinycss2.color4.parse_color(text(name)) if name in values else None
+
+    background = color("background-color") or color("background")
+    return (
+        text("display") == "none"
+        or text("visibility") == "hidden"
+        or number("font-size") == 0
+        or number("opacity") == 0
+        or (background is not None and color("color") == background)
+    )
+
+
 def extract_page(html: str, url: str) -> PageData:
     """Extract explicit HTML observations; JSON-LD FAQ pairs require visible corroboration."""
     try:
@@ -96,9 +129,7 @@ def extract_page(html: str, url: str) -> PageData:
     for node in list(soup.select('[hidden], [aria-hidden="true"]')):
         node.decompose()
     for node in list(soup.find_all(style=True)):
-        if re.search(
-            r"display\s*:\s*none|visibility\s*:\s*hidden", node.get("style", ""), re.IGNORECASE
-        ):
+        if not node.decomposed and hidden_by_style(node.get("style", "")):
             node.decompose()
     business = soup.find("meta", attrs={"property": "og:site_name"})
     if business and business.get("content", "").strip():

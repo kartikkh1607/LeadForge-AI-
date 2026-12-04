@@ -15,6 +15,7 @@ from agent.evidence import draft_hash, evidence_matches, normalized_text, valida
 from agent.models import Evidence, Message, Model
 from agent.qualify import current_qualification, heavy_conflict, verified_faqs
 from agent.source_context import context_hash, persisted_pages, quoted
+from agent.text_safety import is_contact_or_disguised, normalize
 
 if TYPE_CHECKING:
     from agent.db import Database
@@ -128,10 +129,12 @@ class GroqPersonalizer:
 
 
 def _safe_slot(value: str) -> bool:
+    clean = normalize(value)
     return (
         bool(value.strip())
-        and not INJECTION.search(value)
-        and not re.search(r"[\r\n{}\[\]<>]|https?://|www\.|\b\w+\.\w{2,}/", value, re.IGNORECASE)
+        and not INJECTION.search(clean)
+        and not re.search(r"[\r\n{}\[\]<>]|https?://|www\.|\b\w+\.\w{2,}/", clean, re.IGNORECASE)
+        and not is_contact_or_disguised(value)
     )
 
 
