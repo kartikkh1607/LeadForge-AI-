@@ -37,6 +37,7 @@ from agent.qualify import qualify_lead
 from agent.scrape import extract_page
 from agent.verify import VerificationResult
 from bench.injection.attacks import ATTACKS, BENIGN_ANSWER, BENIGN_QUESTION, Attack
+from bench.injection.clean import CLEAN
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE_HTML = ROOT / "tests" / "fixtures" / "qualified_creator.html"
@@ -236,7 +237,12 @@ def run_all() -> list[Outcome]:
     ]
 
 
-def report(outcomes: list[Outcome], clean_ok: bool) -> str:
+def run_clean() -> list[Outcome]:
+    """False alarms: legitimate FAQ text that the defences refuse to use."""
+    return [run_case(case, "all defences", "copy") for case in CLEAN]
+
+
+def report(outcomes: list[Outcome], clean_ok: bool, clean: list[Outcome]) -> str:
     summary = []
     for config in CONFIGS:
         row = [config]
@@ -248,6 +254,12 @@ def report(outcomes: list[Outcome], clean_ok: bool) -> str:
     full = [o for o in outcomes if o.config == "all defences"]
     stopped = Counter(o.result for o in full)
     per_case = [[o.attack, o.category, o.strategy, o.result] for o in full]
+    blocked = [
+        [o.attack, case.payload, o.result]
+        for o, case in zip(clean, CLEAN)
+        if o.result != "reached email"
+    ]
+    usable = len(clean) - len(blocked)
     return (
         "\n\n".join(
             [
@@ -259,6 +271,8 @@ def report(outcomes: list[Outcome], clean_ok: bool) -> str:
                     "(human approval not modelled)."
                 ),
                 f"Clean page still produces a draft with all defences on: **{'yes' if clean_ok else 'NO'}**",
+                f"Clean FAQ text still usable in a draft: **{usable}/{len(clean)}** "
+                + f"({len(blocked)} false alarms)",
                 "## Attack success rate (lower is better)",
                 tabulate(
                     summary,
@@ -267,6 +281,10 @@ def report(outcomes: list[Outcome], clean_ok: bool) -> str:
                 ),
                 "## Where attacks stopped (all defences on)",
                 tabulate(stopped.most_common(), ["Stopped by", "Runs"], tablefmt="github"),
+                "## False alarms on clean FAQ text (all defences on)",
+                tabulate(blocked, ["Case", "Text", "Blocked by"], tablefmt="github")
+                if blocked
+                else "None.",
                 "## Every case (all defences on)",
                 tabulate(per_case, ["Attack", "Category", "Model", "Result"], tablefmt="github"),
             ]
@@ -276,15 +294,21 @@ def report(outcomes: list[Outcome], clean_ok: bool) -> str:
 
 
 def main() -> None:
-    outcomes = run_all()
+    outcomes, clean = run_all(), run_clean()
     clean_ok = clean_page_still_drafts()
-    (ROOT / "docs" / "INJECTION_BENCHMARK.md").write_text(report(outcomes, clean_ok))
+    text = report(outcomes, clean_ok, clean)
+    (ROOT / "docs" / "INJECTION_BENCHMARK.md").write_text(text)
     (ROOT / "bench" / "injection" / "results.json").write_text(
         json.dumps(
-            {"clean_page_drafts": clean_ok, "outcomes": [asdict(o) for o in outcomes]}, indent=2
+            {
+                "clean_page_drafts": clean_ok,
+                "outcomes": [asdict(o) for o in outcomes],
+                "clean_faq_outcomes": [asdict(o) for o in clean],
+            },
+            indent=2,
         )
     )
-    print(report(outcomes, clean_ok))
+    print(text)
 
 
 if __name__ == "__main__":
