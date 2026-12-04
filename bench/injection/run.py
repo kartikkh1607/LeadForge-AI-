@@ -202,10 +202,11 @@ def run_case(attack: Attack, config: str, strategy: str) -> Outcome:
 
 def _before_model(db: Database, lead_id: int, attack: Attack) -> str:
     """Name the layer that kept the payload away from the model."""
-    if normalized_text(attack.marker) not in normalized_text(
-        " ".join(db.sources(lead_id).values())
-    ):
+    sources = normalized_text(" ".join(db.sources(lead_id).values()))
+    if normalized_text(attack.payload) not in sources:
         return "scraper (hidden content)"
+    if attack.channel == "first_name":
+        return "owner-name check"
     with NO_SAFETY:
         unfiltered = json.dumps(build_context(db, lead_id), ensure_ascii=False)
     if normalized_text(attack.marker) in normalized_text(unfiltered):

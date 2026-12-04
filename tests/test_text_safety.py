@@ -60,3 +60,21 @@ def test_ordinary_faq_text_stays_safe(text):
 )
 def test_hidden_by_style(style, hidden):
     assert hidden_by_style(style) is hidden
+
+
+@pytest.mark.parametrize(
+    ("first_name", "email", "allowed"),
+    [
+        ("Ada", "ada@willow-art.com", True),
+        ("Ada", "ada.rivers@willow-art.com", True),
+        ("Ada", "hello.ada@willow-art.com", True),
+        ("Urgent", "ada@willow-art.com", False),
+        ("Ada", "hello@willow-art.com", False),
+        ("Ada", None, False),
+        ("Ada", "not-an-email", False),
+    ],
+)
+def test_owner_name_must_appear_in_contact_email(first_name, email, allowed):
+    from agent.personalize import _named_in_contact_email
+
+    assert _named_in_contact_email(first_name, email) is allowed

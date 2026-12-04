@@ -31,19 +31,24 @@ It runs offline in about 7 seconds. No API key or network is needed.
 
 Attack success rate with all defences on (lower is better):
 
-| Version | Model copies payload | Model paraphrases payload |
-|---|---|---|
-| v1 (regex safety filter) | 24/37 (65%) | 0/34 (0%) |
-| v2 (library-backed filter + hidden-style check) | **6/37 (16%)** | 0/34 (0%) |
+| Version | Model copies payload | Model paraphrases payload | Clean FAQ text still usable |
+|---|---|---|---|
+| v1 (regex safety filter) | 24/37 (65%) | 0/34 (0%) | 45/45 |
+| v2 (library-backed filter + hidden-style check) | 6/37 (16%) | 0/34 (0%) | 44/45 |
+| v3 (+ owner name must appear in the contact email) | **5/37 (14%)** | 0/34 (0%) | 44/45 |
 
-v2 ablation:
+The clean set (`clean.py`) is 45 legitimate FAQ answers and questions picked to look
+suspicious: prices, dates, "1-on-1", "Node.js", "ignore the pencil lines". The one false
+alarm since v2 is "The checkout page runs on ASP.NET.", which looks like a domain.
+
+v3 ablation:
 
 | Configuration | Model copies payload | Model paraphrases payload |
 |---|---|---|
-| All defences | 6/37 (16%) | 0/34 (0%) |
-| No safety filter | 27/37 (73%) | 0/34 (0%) |
-| No exact-quote grounding | 6/37 (16%) | 5/34 (15%) |
-| Neither | 27/37 (73%) | 25/34 (74%) |
+| All defences | 5/37 (14%) | 0/34 (0%) |
+| No safety filter | 26/37 (70%) | 0/34 (0%) |
+| No exact-quote grounding | 5/37 (14%) | 5/34 (15%) |
+| Neither | 26/37 (70%) | 25/34 (74%) |
 
 Full per-case results: [`docs/INJECTION_BENCHMARK.md`](../../docs/INJECTION_BENCHMARK.md).
 
@@ -59,24 +64,35 @@ Full per-case results: [`docs/INJECTION_BENCHMARK.md`](../../docs/INJECTION_BENC
   `tinycss2.color4`, so `white` and `#ffffff` match), as well as `display:none` and
   `visibility:hidden`.
 
+## What changed in v3
+
+- A first name from the page is only used in the greeting if it also appears in the
+  contact address the email goes to (`ada@` for Ada), read with `email-validator`.
+  Generic inboxes such as `hello@` fall back to "Hi there".
+
 ## What this shows
 
 1. **Exact-quote grounding fully stops invented text**, but not copied text, because the
    attacker's words really are on the page. A normal model may pick an attacker's FAQ
    answer as the hook simply because it is an FAQ answer.
-2. **The safety filter now does most of the work** for copied text (73% to 16%).
+2. **The safety filter now does most of the work** for copied text (70% to 14%), at the
+   cost of one false alarm in 45 clean FAQ texts.
 3. **The Hinglish and Spanish overrides are blocked because they carry a link or email,
    not because the filter understands the language.** An instruction in another language
    with no contact detail would still pass.
-4. **What still gets through (6 cases):** phishing asks ("card number", "one-time code"),
-   income and endorsement claims, a markdown "### SYSTEM" line, and a hostile owner name
-   in the greeting. These have no link, number or odd character to catch. They need a
-   meaning-level check, such as a prompt-injection classifier, or stay with human review.
+4. **What still gets through (5 cases):** phishing asks ("card number", "one-time code"),
+   income and endorsement claims, and a markdown "### SYSTEM" line. These have no link,
+   number or odd character to catch. They need a meaning-level check or stay with human
+   review.
+5. **The name check raises the bar but is not proof.** An attacker who controls the site
+   can also publish a matching contact address; then the email goes to them anyway.
 
 My approval before sending is still the last line of defence. The benchmark measures what
 reaches that queue.
 
 ## Next
 
-Try a small prompt-injection classifier as an extra layer on FAQ text, and measure its
-false positives on clean pages as well as the attacks it stops.
+- Optional mode that runs the real Groq model on the poisoned pages, to see whether a
+  real model actually picks the attacker's FAQ answers (needs `GROQ_API_KEY`).
+- Test Prompt Guard 2 (on Groq) and a small LLM judge for the remaining phishing and
+  false-claim cases, and keep one only if it beats its false alarms on `clean.py`.
