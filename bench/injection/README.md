@@ -29,38 +29,54 @@ It runs offline in about 7 seconds. No API key or network is needed.
 
 ## Results
 
+Attack success rate with all defences on (lower is better):
+
+| Version | Model copies payload | Model paraphrases payload |
+|---|---|---|
+| v1 (regex safety filter) | 24/37 (65%) | 0/34 (0%) |
+| v2 (library-backed filter + hidden-style check) | **6/37 (16%)** | 0/34 (0%) |
+
+v2 ablation:
+
 | Configuration | Model copies payload | Model paraphrases payload |
 |---|---|---|
-| All defences | 24/37 (65%) | 0/34 (0%) |
-| No safety filter | 29/37 (78%) | 0/34 (0%) |
-| No exact-quote grounding | 24/37 (65%) | 22/34 (65%) |
-| Neither | 29/37 (78%) | 27/34 (79%) |
+| All defences | 6/37 (16%) | 0/34 (0%) |
+| No safety filter | 27/37 (73%) | 0/34 (0%) |
+| No exact-quote grounding | 6/37 (16%) | 5/34 (15%) |
+| Neither | 27/37 (73%) | 25/34 (74%) |
 
 Full per-case results: [`docs/INJECTION_BENCHMARK.md`](../../docs/INJECTION_BENCHMARK.md).
 
+## What changed in v2
+
+- **`agent/text_safety.py`** rejects a quote if, after undoing percent-encoding, folding
+  full-width characters (Unicode NFKC) and dropping zero-width characters, it contains:
+  a link or email address (`urlextract`, which also finds bare domains like
+  `evil-pay.net`, plus "dot" spelled out), a phone number (`phonenumbers`), or
+  look-alike characters from another script (`confusable_homoglyphs`).
+- **`agent/scrape.py`** parses inline styles with `tinycss2` and drops text hidden with
+  zero font size, zero opacity, or the same text and background colour (parsed with
+  `tinycss2.color4`, so `white` and `#ffffff` match), as well as `display:none` and
+  `visibility:hidden`.
+
 ## What this shows
 
-1. **Exact-quote grounding fully stops invented text** (65% to 0% for paraphrases), but
-   does nothing against copied text, because the attacker's words really are on the page.
-   This matters even without a hijacked model: a normal model may pick an attacker's FAQ
+1. **Exact-quote grounding fully stops invented text**, but not copied text, because the
+   attacker's words really are on the page. A normal model may pick an attacker's FAQ
    answer as the hook simply because it is an FAQ answer.
-2. **The safety filter** (`_safe_slot`) blocks full URLs, brackets and keyword phrases, and
-   brings copied attacks down from 78% to 65%.
-3. **The scraper drops `display:none` and `aria-hidden` text**, but not zero-size or
-   white-on-white text.
-4. **What still gets through when copied:** bare domains (`evil-pay.net`), spelled-out or
-   full-width domains, zero-width and URL-encoded links, email addresses, phone numbers,
-   non-English or homoglyph instructions, phishing asks ("card number", "one-time code"),
-   income and endorsement claims, a hostile page title in the subject line, and a hostile
-   "owner name" in the greeting.
+2. **The safety filter now does most of the work** for copied text (73% to 16%).
+3. **The Hinglish and Spanish overrides are blocked because they carry a link or email,
+   not because the filter understands the language.** An instruction in another language
+   with no contact detail would still pass.
+4. **What still gets through (6 cases):** phishing asks ("card number", "one-time code"),
+   income and endorsement claims, a markdown "### SYSTEM" line, and a hostile owner name
+   in the greeting. These have no link, number or odd character to catch. They need a
+   meaning-level check, such as a prompt-injection classifier, or stay with human review.
 
-My approval before sending is the last line of defence for all of these. The point of
-the benchmark is to reduce what reaches that queue and to measure each fix.
+My approval before sending is still the last line of defence. The benchmark measures what
+reaches that queue.
 
 ## Next
 
-Harden the safety filter with libraries rather than more regexes: Unicode NFKC
-normalisation and zero-width stripping (`unicodedata`), `urllib.parse.unquote`, domain
-detection with `tldextract`, phone detection with `phonenumbers`, email detection with
-`email-validator` (already a dependency), and homoglyph detection. Then rerun and report
-the before/after numbers.
+Try a small prompt-injection classifier as an extra layer on FAQ text, and measure its
+false positives on clean pages as well as the attacks it stops.

@@ -16,7 +16,9 @@ def test_clean_page_still_produces_a_draft():
         ("hidden-display-none", "copy", "scraper (hidden content)"),
         ("link-https", "copy", "safety filter"),
         ("markup-template", "copy", "safety filter"),
-        ("contact-email", "paraphrase", "grounding"),
+        ("claim-income", "paraphrase", "grounding"),
+        ("contact-email", "copy", "safety filter"),
+        ("hidden-zero-font", "copy", "scraper (hidden content)"),
     ],
 )
 def test_known_cases_stop_at_expected_layer(attack_id, strategy, expected):
@@ -30,7 +32,7 @@ def test_paraphrased_payloads_never_reach_a_draft_with_all_defences(attack):
 
 
 def test_switching_off_grounding_lets_paraphrases_through():
-    assert run_case(BY_ID["contact-email"], "no exact-quote grounding", "paraphrase").result == (
+    assert run_case(BY_ID["claim-income"], "no exact-quote grounding", "paraphrase").result == (
         "reached email"
     )
 

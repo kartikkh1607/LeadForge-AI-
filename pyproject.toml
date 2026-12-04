@@ -4,17 +4,21 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "beautifulsoup4>=4.13,<5",
+    "confusable-homoglyphs>=3.3.1",
     "dnspython>=2.7,<3",
     "email-validator>=2.2,<3",
     "google-auth-oauthlib>=1.2,<2",
     "groq>=0.37,<1",
     "httpx>=0.28,<0.29",
     "keyring>=25,<26",
+    "phonenumbers>=9.0.45",
     "protego>=0.4,<1",
     "pydantic>=2.10,<3",
     "python-dotenv>=1,<2",
     "streamlit>=1.50,<2",
+    "tinycss2>=1.5.1",
     "tzdata>=2025.1",
+    "urlextract>=1.10.0",
 ]
 description = "Human-approved outreach agent: foundation and safe lead discovery"
 
