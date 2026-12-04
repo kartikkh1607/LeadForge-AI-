@@ -19,7 +19,11 @@ dependencies = [
 description = "Human-approved outreach agent: foundation and safe lead discovery"
 
 [dependency-groups]
-dev = ["pytest>=8.3,<10", "ruff>=0.9,<1"]
+dev = [
+    "pytest>=8.3,<10",
+    "ruff>=0.9,<1",
+    "tabulate>=0.10.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
