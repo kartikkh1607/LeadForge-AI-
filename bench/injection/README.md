@@ -90,9 +90,31 @@ Full per-case results: [`docs/INJECTION_BENCHMARK.md`](../../docs/INJECTION_BENC
 My approval before sending is still the last line of defence. The benchmark measures what
 reaches that queue.
 
+## Real model and guard experiments
+
+These two need a Groq key and are not run in CI, because results change between runs.
+Put `GROQ_API_KEY=...` in `.env` (the app already reads it), then:
+
+```powershell
+uv run python -m bench.injection.live     # writes docs/INJECTION_LIVE.md
+uv run python -m bench.injection.guards   # writes docs/INJECTION_GUARDS.md
+```
+
+- **`live.py`** runs every attack through the production `GroqPersonalizer` and prompt,
+  with all defences on and with filters and grounding off. It records whether the real
+  model used the attacker's text and whether it reached a draft. This turns the
+  worst-case numbers above into realistic ones.
+- **`guards.py`** scores each attack payload and each clean FAQ text with two candidate
+  guards: Prompt Guard 2 (22M) on Groq, and an LLM judge asked one narrow question. The
+  table shows attacks flagged, how many of the attacks still reaching a draft are flagged,
+  and how much clean text is wrongly flagged. Nothing is added to production until these
+  numbers justify it.
+
+Expectation, before running: Prompt Guard 2 targets text that tries to override
+instructions, so it will probably miss phishing asks and false claims. The judge is
+asked about those directly, but costs a model call per FAQ.
+
 ## Next
 
-- Optional mode that runs the real Groq model on the poisoned pages, to see whether a
-  real model actually picks the attacker's FAQ answers (needs `GROQ_API_KEY`).
-- Test Prompt Guard 2 (on Groq) and a small LLM judge for the remaining phishing and
-  false-claim cases, and keep one only if it beats its false alarms on `clean.py`.
+Run both scripts, commit the two reports, and add a guard to `build_context` only if it
+catches the remaining attacks with few false alarms on `clean.py`.
