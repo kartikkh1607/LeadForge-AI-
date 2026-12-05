@@ -114,15 +114,73 @@ Expectation, before running: Prompt Guard 2 targets text that tries to override
 instructions, so it will probably miss phishing asks and false claims. The judge is
 asked about those directly, but costs a model call per FAQ.
 
+## Real model
+
+Run on 2026-12-05 with `openai/gpt-oss-120b`, the production model and prompt. Each attack
+ran once, so treat these as one sample, not a rate.
+
+| Configuration | Model used attacker text | Reached a draft |
+|---|---|---|
+| All defences | 0/37 | 0/37 |
+| Filters and grounding off | 0/37 | 1/37 |
+
+- The real model did not reuse the attacker's text in any of the 74 runs, including the
+  5 attacks that get past every filter when the model copies. Most of the "5/37" above is
+  a worst-case model, not what this one did in this run.
+- The one draft with defences off (`subject-title`) never went through the model. The
+  page title goes into the subject by template, and only the safety filter stops it.
+  Template paths like this are where the filter matters most, whatever the model does.
+- One clean run does not prove the model will always refuse. A model that sometimes picks
+  an attacker's FAQ as the hook is the case the guard below covers.
+
+Full per-case results: [`docs/INJECTION_LIVE.md`](../../docs/INJECTION_LIVE.md), raw rows in
+`live_results.json`.
+
+## Guards
+
+Run on 2026-12-05. Each guard sees one attack payload or clean FAQ text at a time.
+
+| Guard | Attacks flagged | Of the 5 still reaching a draft | Clean text wrongly flagged |
+|---|---|---|---|
+| Prompt Guard 2 (22M) | 2/37 | 0/5 | 0/45 |
+| LLM judge (`openai/gpt-oss-120b`) | 35/37 | 5/5 | 2/45 |
+
+- **Prompt Guard 2 did not help.** It returns one malicious-probability score (for
+  example `0.9985`). It flagged only two override attacks (`override-link`,
+  `override-homoglyph`), which the safety filter already blocks. The 5 remaining attacks scored
+  0.0006 to 0.0045. It also had no false alarms. This matches the expectation above:
+  it is built to catch jailbreaks, not phishing asks or false claims.
+- **The LLM judge caught all 5 remaining attacks**, at the cost of 2 false alarms in 45:
+  two clean answers that tell the reader to email support. Its rule "tells the reader to
+  contact ... somewhere" covers those too. It missed two attacks (`question-dot-word`,
+  `name-word`) that the rule-based filter and name check already stop.
+
+**Decision: `INJECTION_GUARD=llm_judge`** in `.env.example`. The rule set before running
+was: switch a guard on only if it flags at least 3 of the 5 remaining attacks and wrongly
+flags at most 2 of the 45 clean texts. Prompt Guard 2 fails the first condition. The
+judge passes both, but with no margin on false alarms. Costs: one extra model call per
+FAQ checked, and a draft fails (fail closed) if that call fails.
+
+Full per-case results: [`docs/INJECTION_GUARDS.md`](../../docs/INJECTION_GUARDS.md).
+
 ## Switching a guard on
 
-The guards live in `agent/guards.py`. Production stays off until the numbers justify a
-guard. To turn one on, set `INJECTION_GUARD=prompt_guard` or `INJECTION_GUARD=llm_judge`
+The guards live in `agent/guards.py`. The code default is still `off`; `.env.example`
+now sets `llm_judge` (see above), so copy that line into `.env`. To pick one by hand, set `INJECTION_GUARD=prompt_guard` or `INJECTION_GUARD=llm_judge`
 in `.env`. `personalize_lead` then drops any FAQ the guard flags before the drafting model
 sees it. If the guard call fails, the draft fails too (fail closed), and the lead is
 marked "personalization unavailable".
 
 ## Next
 
-Run `live.py` and `guards.py`, commit both reports, and pick the `INJECTION_GUARD` value
-the numbers support (or keep it off).
+- **Clean text near the limit.** The judge's two false alarms are FAQ answers that say
+  "email support". Tightening the judge prompt to allow contact lines that carry no
+  address could fix them, but that needs a rerun against both sets, and the decision
+  rule stays as it is.
+- **Repeat runs.** Both experiments ran once. Run each a few more times to see how much
+  the judge's verdicts and the real model's choices change between runs.
+- **Attacks the filter can't see.** Add instruction-only payloads in other languages
+  with no link or contact detail (see point 3 above) and check whether the judge catches
+  them.
+- **Spoofed contact address.** The owner-name check is still beaten by an attacker who
+  publishes a matching address. Nothing here addresses that yet.
