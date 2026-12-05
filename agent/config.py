@@ -69,6 +69,8 @@ class Settings(BaseModel):
     dns_timeout_seconds: float = Field(default=5, gt=0, le=60)
     groq_api_key: SecretStr | None = None
     groq_model: str = Field(default="openai/gpt-oss-120b", min_length=1)
+    # Extra model-based screen on FAQ text before it reaches the drafting model.
+    injection_guard: Literal["off", "prompt_guard", "llm_judge"] = "off"
     search_api_key: SecretStr | None = None
     search_provider: Literal["tavily", "serper"] = "tavily"
     search_excluded_domains: str = (

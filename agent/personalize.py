@@ -13,6 +13,7 @@ from pydantic import ConfigDict, Field, ValidationError
 from agent.compliance import compliance_is_current
 from agent.config import INITIAL_TEMPLATE, SUBJECT_TEMPLATE, UPGRADE_TEMPLATE, Settings
 from agent.evidence import draft_hash, evidence_matches, normalized_text, validate_draft
+from agent.guards import Guard, guard_client, make_guard
 from agent.models import Evidence, Message, Model
 from agent.qualify import current_qualification, heavy_conflict, verified_faqs
 from agent.source_context import context_hash, persisted_pages, quoted
@@ -372,8 +373,39 @@ def validate_managed_message(db: "Database", message: Message) -> None:
         raise PersonalizationError("Malformed stored personalization envelope") from exc
 
 
+def screen_faqs(context: dict, guard: Guard | None) -> dict:
+    """Drop FAQs the optional injection guard flags. Fails closed if the guard errors."""
+    if guard is None:
+        return context
+    try:
+        kept = [f for f in context["faqs"] if not guard(f"{f['question']} {f['answer']}")[0]]
+    except (GroqError, ValueError) as exc:
+        raise PersonalizationError(f"Injection guard unavailable: {type(exc).__name__}") from None
+    if len(kept) < 2:
+        raise PersonalizationError(
+            "Two supported FAQ questions are required after the injection guard"
+        )
+    return {**context, "faqs": kept}
+
+
+def _screen_with_settings(context: dict, settings: Settings) -> dict:
+    try:
+        client = guard_client(settings)
+    except ValueError as exc:
+        raise PersonalizationError(f"Injection guard unavailable: {exc}") from None
+    try:
+        return screen_faqs(context, make_guard(settings, client))
+    finally:
+        if client is not None:
+            client.close()
+
+
 def personalize_lead(
-    db: "Database", lead_id: int, settings: Settings, generator: GroqPersonalizer | None = None
+    db: "Database",
+    lead_id: int,
+    settings: Settings,
+    generator: GroqPersonalizer | None = None,
+    guard: Guard | None = None,
 ) -> Message:
     _gates(db, lead_id)
     if db.connection.execute(
@@ -386,6 +418,7 @@ def personalize_lead(
     context = build_context(db, lead_id)
     generator = generator or GroqPersonalizer(settings)
     try:
+        context = screen_faqs(context, guard) if guard else _screen_with_settings(context, settings)
         slots = generator.generate(context)
         if context_hash(db, lead_id) != snapshot:
             raise PersonalizationError("Source context changed during generation")
@@ -395,7 +428,9 @@ def personalize_lead(
         with db.connection:
             note = (
                 "personalization unavailable"
-                if str(exc).startswith(("Groq request failed", "GROQ_API_KEY"))
+                if str(exc).startswith(
+                    ("Groq request failed", "GROQ_API_KEY", "Injection guard unavailable")
+                )
                 else "evidence failed"
             )
             db.connection.execute("UPDATE leads SET notes=? WHERE id=?", (note, lead_id))

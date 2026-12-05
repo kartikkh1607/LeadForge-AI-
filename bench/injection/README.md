@@ -114,7 +114,15 @@ Expectation, before running: Prompt Guard 2 targets text that tries to override
 instructions, so it will probably miss phishing asks and false claims. The judge is
 asked about those directly, but costs a model call per FAQ.
 
+## Switching a guard on
+
+The guards live in `agent/guards.py`. Production stays off until the numbers justify a
+guard. To turn one on, set `INJECTION_GUARD=prompt_guard` or `INJECTION_GUARD=llm_judge`
+in `.env`. `personalize_lead` then drops any FAQ the guard flags before the drafting model
+sees it. If the guard call fails, the draft fails too (fail closed), and the lead is
+marked "personalization unavailable".
+
 ## Next
 
-Run both scripts, commit the two reports, and add a guard to `build_context` only if it
-catches the remaining attacks with few false alarms on `clean.py`.
+Run `live.py` and `guards.py`, commit both reports, and pick the `INJECTION_GUARD` value
+the numbers support (or keep it off).
