@@ -6,6 +6,7 @@ from time import perf_counter
 from typing import TYPE_CHECKING
 
 import httpx
+from email_validator import EmailNotValidError, validate_email
 from groq import Groq, GroqError
 from pydantic import ConfigDict, Field, ValidationError
 
@@ -138,6 +139,22 @@ def _safe_slot(value: str) -> bool:
     )
 
 
+def _named_in_contact_email(first_name: str, email: str | None) -> bool:
+    """A greeting name must also appear in the address we are writing to (ada@ -> Ada).
+
+    A page can label any text as a person's name; the contact address is a second,
+    independent place the owner chose to put it. Generic inboxes (hello@, support@)
+    fall back to "Hi there".
+    """
+    if not email:
+        return False
+    try:
+        local = validate_email(email, check_deliverability=False).local_part
+    except EmailNotValidError:
+        return False
+    return first_name.casefold() in local.casefold()
+
+
 def build_context(db: "Database", lead_id: int) -> dict:
     sources = db.sources(lead_id)
     pages = persisted_pages(db, lead_id)
@@ -149,11 +166,16 @@ def build_context(db: "Database", lead_id: int) -> dict:
     if len(faqs) < 2:
         raise PersonalizationError("Two supported FAQ questions are required")
     names = []
+    contact_email = db.get_lead(lead_id).email
     for page in pages:
         for owner in page.owner_names:
             if owner.method == "explicit_person" and quoted(owner.value, owner.source_url, sources):
                 first = owner.value.split()[0]
-                if re.fullmatch(r"[^\W\d_]+(?:['-][^\W\d_]+)*", first) and _safe_slot(first):
+                if (
+                    re.fullmatch(r"[^\W\d_]+(?:['-][^\W\d_]+)*", first)
+                    and _safe_slot(first)
+                    and _named_in_contact_email(first, contact_email)
+                ):
                     names.append({"first_name": first, "url": owner.source_url})
     return {
         "untrusted_website_data": True,
